@@ -74,9 +74,23 @@ with libsodium. The eight libsodium tests each cover 32 message lengths.
 See [vector provenance](https://github.com/memparanoid/aegis256/blob/main/vectors/PROVENANCE)
 for the generator and pinned revision.
 
-CI requires Tinopla, Metron and Memcheck in separate jobs. A runner that
-cannot access the counters fails the Tinopla job. For local measurements,
-use a quiet native machine in release mode.
+## Constant-time checks
+
+CI runs Tinopla on Linux ARM64 and Metron and Memcheck on Linux x86-64.
+All three checks passed locally on a SER8 with an AMD Ryzen 7 8745HS
+running Linux x86-64.
+
+Tinopla needs hardware counters for retired instructions and branches.
+The [GitHub-hosted x86-64 runner we tested](https://github.com/memparanoid/aegis256/actions/runs/51171314161/job/158041597801)
+allowed the perf event group to open but returned `ENOENT` for retired
+instructions. The [ARM64 runner](https://github.com/memparanoid/aegis256/actions/runs/51174405568/job/158052334989)
+provided both counters and passed the same test. CI fails if a required
+counter is unavailable.
+
+To reproduce the checks on your own CPU, clone
+[`memparanoid/aegis256`](https://github.com/memparanoid/aegis256) and run
+the following commands one at a time from the repository root. Use a quiet
+machine with AES acceleration and run the release build natively.
 
 ```sh
 # Linux with access to retired instruction and branch counters
@@ -95,6 +109,10 @@ that build, CPU and workload. It cannot prove constant-time execution.
 The `constant-time` feature enables Memcheck instrumentation in Linux GNU
 unit tests. It requires Valgrind and libclang. The [CI workflow](https://github.com/memparanoid/aegis256/blob/main/.github/workflows/ci.yml)
 runs each case in its own process and checks the control separately.
+To reproduce it locally, build the test binary with
+`cargo test --locked --release --features constant-time --lib --no-run`
+and follow the Memcheck job with the executable Cargo reports.
+
 The CPU refusal tests require a machine or emulator without AES. Running
 all ignored tests together gives incompatible machine requirements.
 
