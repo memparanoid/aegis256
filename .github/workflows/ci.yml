@@ -139,9 +139,17 @@ jobs:
           lscpu
           cat /proc/sys/kernel/perf_event_paranoid
           echo "Tinopla requires both user-space hardware counters. An unavailable PMU fails this job."
+      - name: Build before opening access to per-process counters
+        run: cargo test --locked --release --lib --no-run
       - name: Require instruction and branch counts
         run: |
-          cargo test --locked --release --lib tests::pmu:: -- --ignored --nocapture --test-threads=1 | tee "$RUNNER_TEMP/tinopla"
+          original=$(sysctl -n kernel.perf_event_paranoid)
+          if (( original > 2 )); then
+            trap 'sudo sysctl -w "kernel.perf_event_paranoid=$original"' EXIT
+            sudo sysctl -w kernel.perf_event_paranoid=2
+          fi
+
+          cargo test --frozen --release --lib tests::pmu:: -- --ignored --nocapture --test-threads=1 | tee "$RUNNER_TEMP/tinopla"
           grep -Eq 'test result: ok\. [1-9][0-9]* passed;' "$RUNNER_TEMP/tinopla"
 
   metron:
