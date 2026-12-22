@@ -98,6 +98,12 @@ runs each case in its own process and checks the control separately.
 The CPU refusal tests require a machine or emulator without AES. Running
 all ignored tests together gives incompatible machine requirements.
 
+## Maintenance
+
+`aegis256` is meant to stay small. Once the API settles, releases may be
+months apart. We maintain the crate between releases, respond to issues
+and run CI on pull requests and pushes to `main`.
+
 ## License
 
 Licensed under MIT or Apache-2.0, at your option. The Wycheproof Authors
