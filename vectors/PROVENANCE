@@ -1,0 +1,30 @@
+aegis256_test.json
+Source: https://github.com/C2SP/wycheproof/blob/cb2308fa39a7451e03405ef4796d62dc9924d82d/testvectors_v1/aegis256_test.json
+Revision: cb2308fa39a7451e03405ef4796d62dc9924d82d
+Copyright 2016-2026 The Wycheproof Authors
+License: Apache-2.0 (see ../LICENSE-APACHE)
+Retrieved: 2026-12-22, unmodified
+
+libsodium-sha256.txt
+Generated: 2026-12-22 with vectors/generate.rs and libsodium 1.0.20
+Source: https://github.com/jedisct1/libsodium/tree/1.0.20-RELEASE
+Reference: https://www.rfc-editor.org/rfc/rfc10032.html#section-4.9
+
+Compile generate.rs directly with rustc --edition=2024 -O and a native
+library search path for libsodium. The executable writes the rows to
+stdout only after verifying SHA-256 and RFC 10032 A.3 vectors 1 through 5.
+Never regenerate these answers with the library under test.
+
+Message lengths in order are 0 through 247, then 1024, 4095, 4096, 4097,
+16384, 65535, 65536 and 65537. For each length, walk AAD lengths 0 through
+55, then 127, 128, 129, 255, 256, 257, 1024 and 4096. Use samples 0 and 1.
+
+For each case use the ASCII prefix aegis256/v1/{size}/{aad_len}/{sample}
+with decimal byte counts. Hash the prefix followed by /key or /nonce
+with SHA-256. For message and AAD concatenate SHA-256 outputs for the
+prefix followed by /message/{block} or /aad/{block}, starting at block 0.
+Keep exactly the requested byte count.
+
+Each row gives the message length and SHA-256 of all 128 ciphertext and
+tag pairs concatenated in order. The 16-byte tag is the bytewise XOR
+of the two halves of the 32-byte libsodium tag under RFC 10032 section 4.9.

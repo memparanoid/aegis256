@@ -1,0 +1,27 @@
+[package]
+name = "aegis256-benchmarks"
+version = "0.0.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[workspace]
+
+[[bench]]
+name = "aead"
+path = "aead.rs"
+harness = false
+
+[[example]]
+name = "cpu"
+path = "cpu.rs"
+
+[dev-dependencies]
+aegis256 = { path = ".." }
+aws-lc-rs = "=1.19.0"
+criterion = { version = "=0.5.1", default-features = false, features = ["cargo_bench_support"] }
+ring = "=0.17.14"
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+perf-event = { package = "perf-event2", version = "0.7.4" }
+rustix = { version = "1.1.6", features = ["time"] }

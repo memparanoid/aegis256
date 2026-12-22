@@ -1,0 +1,38 @@
+[package]
+name = "aegis256"
+version = "0.0.0-rc.1"
+edition = "2024"
+authors = ["Federico Hoerth <memparanoid@gmail.com>"]
+license = "MIT OR Apache-2.0"
+description = "Hardware-accelerated AEGIS-256 authenticated encryption with 128-bit tags in no_std Rust"
+readme = "README.md"
+repository = "https://github.com/memparanoid/aegis256"
+categories = ["cryptography", "no-std"]
+include = ["src/**", "tests/**", "vectors/**", "README.md", "LICENSE-MIT", "LICENSE-APACHE"]
+
+[features]
+constant-time = ["redoubt-memcheck/constant-time"]
+
+[dependencies]
+subtle = { version = "2.6.1", default-features = false, features = ["i128"] }
+zeroize = { version = "1.9.2", default-features = false }
+
+[target.'cfg(any(target_arch = "x86_64", all(target_arch = "aarch64", not(target_os = "windows"))))'.dependencies]
+cpufeatures = "0.3.2"
+
+[target.'cfg(all(target_arch = "aarch64", target_os = "windows"))'.dependencies]
+windows-sys = { version = "0.61.2", default-features = false, features = ["Win32_System_Threading"] }
+
+[dev-dependencies]
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+sha2 = "0.10.9"
+
+[target.'cfg(any(target_arch = "x86_64", target_arch = "aarch64"))'.dev-dependencies]
+redoubt-metron = "=0.1.0-rc.29"
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+tinopla = "=0.0.0-rc.1"
+
+[target.'cfg(all(target_os = "linux", target_env = "gnu"))'.dev-dependencies]
+redoubt-memcheck = "=0.1.0-rc.29"

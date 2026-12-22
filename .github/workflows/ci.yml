@@ -1,0 +1,204 @@
+# Copyright (c) 2026 Federico Hoerth <memparanoid@gmail.com>
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-15-intel, macos-15, windows-2025, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - run: rustc -vV
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked
+      - run: cargo test --locked --release
+
+  musl:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            target: x86_64-unknown-linux-musl
+          - os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-musl
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - run: rustup target add ${{ matrix.target }}
+      - run: cargo test --locked --release --target ${{ matrix.target }}
+
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Check formatting and the coverage launcher
+        run: |
+          cargo fmt --all --check
+          cargo fmt --manifest-path benchmarks/Cargo.toml --all --check
+          rustfmt --edition 2024 --check vectors/generate.rs
+          test -x scripts/coverage.sh
+          shellcheck scripts/coverage.sh
+      - name: Check consumer dependencies across targets
+        run: |
+          graph=$(cargo tree --locked --all-features --target all --edges normal,build --prefix none)
+          printf '%s\n' "$graph"
+          if grep -Eq '^(redoubt[^ ]*|tinopla|crabgrind|bindgen|perf-event2|serde|serde_json|sha2) ' <<< "$graph"; then
+            echo "::error::A verification dependency reached the consumer"
+            exit 1
+          fi
+      - name: Test the extracted crate, including the README
+        run: |
+          cargo package --locked
+          version=$(cargo metadata --locked --no-deps --format-version 1 | jq -er '.packages[] | select(.name == "aegis256") | .version')
+          cargo test --release --locked --manifest-path "target/package/aegis256-$version/Cargo.toml"
+
+  coverage:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39
+        with:
+          tool: cargo-nextest,cargo-llvm-cov
+      - run: cargo llvm-cov nextest --locked --show-missing-lines --fail-under-functions 100 --fail-under-lines 99 --fail-under-regions 99
+
+  cpu:
+    name: Runtime AES detection
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update
+      - run: sudo apt-get install --no-install-recommends -y qemu-user
+      - name: Run the same binaries with and without AES
+        run: |
+          cargo test --locked --release --no-run --lib --test lib --message-format=json > "$RUNNER_TEMP/artifacts.json"
+
+          test_binary() {
+            jq -ers --arg target "$1" '
+              [.[] | select(.reason == "compiler-artifact" and .profile.test and .target.name == $target and .executable != null) | .executable]
+              | if length == 1 then .[0] else error("expected one test binary") end
+            ' "$RUNNER_TEMP/artifacts.json"
+          }
+
+          run_one() {
+            "$@" | tee "$RUNNER_TEMP/result"
+            grep -Fq 'test result: ok. 1 passed;' "$RUNNER_TEMP/result"
+          }
+
+          unit=$(test_binary aegis256)
+          integration=$(test_binary lib)
+
+          run_one "$unit" --exact tests::rfc::test_encrypt_matches_rfc_10032_appendix_a3
+          run_one "$integration" --exact concurrency::operations::test_new_gives_each_worker_a_usable_handle_on_first_and_repeated_use
+          run_one qemu-x86_64 -cpu max,-aes,-vaes "$unit" --ignored --exact tests::structs::test_new_refuses_a_cpu_without_aes
+          run_one qemu-x86_64 -cpu max,-aes,-vaes "$integration" --ignored --exact concurrency::operations::test_new_refuses_both_workers_before_and_after_the_first_query
+
+  tinopla:
+    name: Tinopla
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Record Linux counter access policy
+        run: |
+          lscpu
+          cat /proc/sys/kernel/perf_event_paranoid
+          echo "Tinopla requires both user-space hardware counters. An unavailable PMU fails this job."
+      - name: Require instruction and branch counts
+        run: |
+          cargo test --locked --release --lib tests::pmu:: -- --ignored --nocapture --test-threads=1 | tee "$RUNNER_TEMP/tinopla"
+          grep -Eq 'test result: ok\. [1-9][0-9]* passed;' "$RUNNER_TEMP/tinopla"
+
+  metron:
+    name: Metron
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Require timing controls and full assessments
+        run: |
+          cargo test --locked --release --lib tests::timing:: -- --ignored --nocapture --test-threads=1 | tee "$RUNNER_TEMP/metron"
+          grep -Eq 'test result: ok\. [1-9][0-9]* passed;' "$RUNNER_TEMP/metron"
+
+  memcheck:
+    name: Memcheck
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update
+      - run: sudo apt-get install --no-install-recommends -y valgrind libclang-dev
+      - run: cargo clippy --locked --all-targets --all-features -- -D warnings
+      - name: Check the control and each operation in a fresh process
+        run: |
+          binary=$(cargo test --locked --release --features constant-time --lib --no-run --message-format=json |
+            jq -ers '[.[] | select(.reason == "compiler-artifact" and .profile.test and .target.name == "aegis256" and .executable != null) | .executable]
+              | if length == 1 then .[0] else error("expected one unit test binary") end')
+
+          check_case() {
+            local status=0
+            valgrind --tool=memcheck --error-exitcode=42 --log-file="$RUNNER_TEMP/memcheck" \
+              "$binary" --ignored --exact "tests::constant_time::$1" --test-threads=1 > "$RUNNER_TEMP/result" || status=$?
+            cat "$RUNNER_TEMP/result" "$RUNNER_TEMP/memcheck"
+            grep -Fq 'test result: ok. 1 passed;' "$RUNNER_TEMP/result"
+            test "$status" = "$2"
+            if [[ "$2" = 42 ]]; then
+              grep -Fq 'Conditional jump or move depends on uninitialised value' "$RUNNER_TEMP/memcheck"
+              grep -Fq 'contains_zero' "$RUNNER_TEMP/memcheck"
+            fi
+          }
+
+          cases=(
+            test_control_branches_on_a_marked_byte
+            test_encrypt_uses_public_control_flow
+            test_decrypt_uses_public_control_flow_on_rejection
+            test_decrypt_uses_public_control_flow_on_success
+          )
+          "$binary" --ignored --list tests::constant_time:: |
+            sed -n 's/^tests::constant_time::\(.*\): test$/\1/p' | sort > "$RUNNER_TEMP/discovered"
+          printf '%s\n' "${cases[@]}" | sort > "$RUNNER_TEMP/expected"
+          diff -u "$RUNNER_TEMP/expected" "$RUNNER_TEMP/discovered"
+
+          check_case "${cases[0]}" 42
+          for test_name in "${cases[@]:1}"; do
+            check_case "$test_name" 0
+          done
